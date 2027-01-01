@@ -17,11 +17,19 @@ class RepoConfig:
     remote: str
     push_refspec: str
     label: str
+    clean_snapshot: bool = False
 
 
 REPOS = (
     RepoConfig(ROOT, "main", "origin", "main", "root"),
-    RepoConfig(ROOT / "jarvis", "master", "origin", "master:jarvis", "jarvis"),
+    RepoConfig(
+        ROOT / "jarvis",
+        "master",
+        "origin",
+        "jarvis-clean:jarvis",
+        "jarvis",
+        clean_snapshot=True,
+    ),
 )
 
 
@@ -60,8 +68,25 @@ def backup(repo: RepoConfig) -> None:
             raise RuntimeError(f"{repo.label}: commit failed: {detail}")
         return
 
-    git(repo, "push", repo.remote, repo.push_refspec)
+    if repo.clean_snapshot:
+        push_clean_snapshot(repo)
+    else:
+        git(repo, "push", repo.remote, repo.push_refspec)
     log(f"{repo.label}: committed and pushed {repo.push_refspec}")
+
+
+def push_clean_snapshot(repo: RepoConfig) -> None:
+    git(repo, "switch", repo.branch)
+    git(repo, "branch", "-D", "jarvis-clean", check=False)
+    git(repo, "switch", "--orphan", "jarvis-clean")
+    git(repo, "read-tree", "--reset", "-u", repo.branch)
+    git(repo, "rm", "-r", "--cached", ".env", ".venv", check=False)
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    git(repo, "commit", "-m", f"Clean backup {timestamp}")
+    try:
+        git(repo, "push", "--force", repo.remote, repo.push_refspec)
+    finally:
+        git(repo, "switch", repo.branch)
 
 
 def main() -> None:
