@@ -1,0 +1,9 @@
+.git/
+jarvis/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+auto_backup.log
+

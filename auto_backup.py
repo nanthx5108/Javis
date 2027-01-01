@@ -1,0 +1,82 @@
+import subprocess
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+LOG_FILE = ROOT / "auto_backup.log"
+POLL_SECONDS = 60
+
+
+@dataclass(frozen=True)
+class RepoConfig:
+    path: Path
+    branch: str
+    remote: str
+    push_refspec: str
+    label: str
+
+
+REPOS = (
+    RepoConfig(ROOT, "main", "origin", "main", "root"),
+    RepoConfig(ROOT / "jarvis", "master", "origin", "master:jarvis", "jarvis"),
+)
+
+
+def log(message: str) -> None:
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}"
+    print(line, flush=True)
+    with LOG_FILE.open("a", encoding="utf-8") as log_file:
+        log_file.write(line + "\n")
+
+
+def git(repo: RepoConfig, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        ["git", "-C", str(repo.path), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if check and result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "unknown Git error"
+        raise RuntimeError(f"{repo.label}: git {' '.join(args)} failed: {detail}")
+    return result
+
+
+def backup(repo: RepoConfig) -> None:
+    status = git(repo, "status", "--porcelain").stdout
+    if not status.strip():
+        return
+
+    git(repo, "add", "-A")
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    commit = git(repo, "commit", "-m", f"Auto backup {timestamp}", check=False)
+    if commit.returncode != 0:
+        detail = commit.stderr.strip() or commit.stdout.strip()
+        if "nothing to commit" not in detail.lower():
+            raise RuntimeError(f"{repo.label}: commit failed: {detail}")
+        return
+
+    git(repo, "push", repo.remote, repo.push_refspec)
+    log(f"{repo.label}: committed and pushed {repo.push_refspec}")
+
+
+def main() -> None:
+    log("Auto backup watcher started")
+    while True:
+        for repo in REPOS:
+            try:
+                backup(repo)
+            except Exception as error:
+                log(f"ERROR {error}")
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        log("Auto backup watcher stopped")
