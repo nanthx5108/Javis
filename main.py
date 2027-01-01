@@ -51,3 +51,14 @@ while True:
         print("Jarvis:", chat.send_message(text).text)
     except Exception as e:
         print("ผิดพลาด:", e)
+
+import sys
+
+from PyQt6.QtWidgets import QApplication
+
+from ui.window import JarvisWindow
+
+app = QApplication(sys.argv)
+window = JarvisWindow()
+window.show()
+sys.exit(app.exec())
