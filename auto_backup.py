@@ -57,6 +57,39 @@ def git(repo: RepoConfig, *args: str, check: bool = True) -> subprocess.Complete
 def backup(repo: RepoConfig) -> bool:
     status = git(repo, "status", "--porcelain").stdout
     if not status.strip():
+        if repo.clean_snapshot:
+            fetch = git(repo, "fetch", repo.remote, "jarvis", check=False)
+            if fetch.returncode != 0:
+                push_clean_snapshot(repo)
+                log(f"{repo.label}: pushed current clean snapshot")
+                return True
+            local_tree = git(repo, "rev-parse", "master^{tree}").stdout.strip()
+            remote_tree = git(repo, "rev-parse", "FETCH_HEAD^{tree}").stdout.strip()
+            if local_tree != remote_tree:
+                push_clean_snapshot(repo)
+                log(f"{repo.label}: pushed current clean snapshot")
+                return True
+        else:
+            fetch = git(repo, "fetch", repo.remote, "main", check=False)
+            if fetch.returncode == 0:
+                local_head = git(repo, "rev-parse", "main").stdout.strip()
+                remote_head = git(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
+                if local_head != remote_head:
+                    ancestor = git(
+                        repo,
+                        "merge-base",
+                        "--is-ancestor",
+                        "FETCH_HEAD",
+                        "main",
+                        check=False,
+                    )
+                    if ancestor.returncode == 0:
+                        git(repo, "push", repo.remote, repo.push_refspec)
+                        log(f"{repo.label}: pushed local commits")
+                        return True
+                    raise RuntimeError(
+                        f"{repo.label}: local main diverged from origin/main; resolve manually"
+                    )
         return False
 
     git(repo, "add", "-A")
@@ -94,10 +127,7 @@ def main() -> None:
     log("Auto backup watcher started")
     for repo in REPOS:
         try:
-            changed = backup(repo)
-            if repo.clean_snapshot and not changed:
-                push_clean_snapshot(repo)
-                log(f"{repo.label}: pushed current clean snapshot")
+            backup(repo)
         except Exception as error:
             log(f"ERROR {error}")
     while True:
