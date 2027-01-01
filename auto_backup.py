@@ -54,10 +54,10 @@ def git(repo: RepoConfig, *args: str, check: bool = True) -> subprocess.Complete
     return result
 
 
-def backup(repo: RepoConfig) -> None:
+def backup(repo: RepoConfig) -> bool:
     status = git(repo, "status", "--porcelain").stdout
     if not status.strip():
-        return
+        return False
 
     git(repo, "add", "-A")
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -66,13 +66,14 @@ def backup(repo: RepoConfig) -> None:
         detail = commit.stderr.strip() or commit.stdout.strip()
         if "nothing to commit" not in detail.lower():
             raise RuntimeError(f"{repo.label}: commit failed: {detail}")
-        return
+        return False
 
     if repo.clean_snapshot:
         push_clean_snapshot(repo)
     else:
         git(repo, "push", repo.remote, repo.push_refspec)
     log(f"{repo.label}: committed and pushed {repo.push_refspec}")
+    return True
 
 
 def push_clean_snapshot(repo: RepoConfig) -> None:
@@ -91,6 +92,14 @@ def push_clean_snapshot(repo: RepoConfig) -> None:
 
 def main() -> None:
     log("Auto backup watcher started")
+    for repo in REPOS:
+        try:
+            changed = backup(repo)
+            if repo.clean_snapshot and not changed:
+                push_clean_snapshot(repo)
+                log(f"{repo.label}: pushed current clean snapshot")
+        except Exception as error:
+            log(f"ERROR {error}")
     while True:
         for repo in REPOS:
             try:
